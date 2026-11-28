@@ -19,10 +19,15 @@ export async function onRequestGet(context) {
   const cache = caches.default;
   const cacheKey = new Request(new URL("/api/videos?playlist=" + playlist, request.url).toString());
 
+  // The free plan allows about 10ms of CPU per request, so the common case (a fresh snapshot)
+  // sends the stored text straight back without parsing it; the time it was made rides along
+  // as KV metadata.
   let snap = null;
   if (kv) {
-    snap = await kv.get(kvKey, "json");
-    if (snap && now - Date.parse(snap.updated) < CACHE_SECONDS * 1000) return json(snap, 200, 60);
+    const { value, metadata } = await kv.getWithMetadata(kvKey, "text");
+    const fresh = value && metadata && metadata.updated && now - Date.parse(metadata.updated) < CACHE_SECONDS * 1000;
+    if (fresh) return rawJson(value, 60);
+    if (value) { try { snap = JSON.parse(value); } catch (e) { snap = null; } }
   } else {
     const hit = await cache.match(cacheKey);
     if (hit) return hit;
@@ -60,8 +65,9 @@ export async function onRequestGet(context) {
     body.showRate = Math.round((body.rate + gap / (CATCHUP_HOURS * 3600)) * 1000) / 1000;
 
     if (kv) {
-      context.waitUntil(kv.put(kvKey, JSON.stringify(body)));
-      return json(body, 200, 60);
+      const text = JSON.stringify(body);
+      context.waitUntil(kv.put(kvKey, text, { metadata: { updated: body.updated } }));
+      return rawJson(text, 60);
     }
     const res = json(body, 200, CACHE_SECONDS);
     context.waitUntil(cache.put(cacheKey, res.clone()));
@@ -85,7 +91,8 @@ export async function loadPlaylist(key, playlist) {
   const ids = [];
   let pageToken = "";
   do {
-    const params = { part: "contentDetails", maxResults: "50", playlistId: playlist };
+    // `fields` keeps YouTube's replies small: parsing full snippets (descriptions, tags) was most of the CPU time
+    const params = { part: "contentDetails", maxResults: "50", playlistId: playlist, fields: "nextPageToken,items/contentDetails/videoId" };
     if (pageToken) params.pageToken = pageToken;
     const j = await yt("playlistItems", params, key);
     for (const it of j.items || []) ids.push(it.contentDetails.videoId);
@@ -94,7 +101,7 @@ export async function loadPlaylist(key, playlist) {
 
   const videos = [];
   for (let i = 0; i < ids.length; i += 50) {
-    const j = await yt("videos", { part: "snippet,statistics,contentDetails", id: ids.slice(i, i + 50).join(",") }, key);
+    const j = await yt("videos", { part: "snippet,statistics,contentDetails", id: ids.slice(i, i + 50).join(","), fields: "items(id,snippet(title,channelTitle,channelId,publishedAt),statistics/viewCount,contentDetails/duration)" }, key);
     for (const v of j.items || []) {
       videos.push({
         id: v.id,
@@ -120,7 +127,7 @@ export async function loadBrands(key) {
   const out = [];
   for (const b of BRANDS) {
     const q = b.handle ? { forHandle: b.handle } : { forUsername: b.username };
-    const j = await yt("channels", Object.assign({ part: "snippet" }, q), key).catch(() => ({}));
+    const j = await yt("channels", Object.assign({ part: "snippet", fields: "items/snippet/thumbnails/default/url" }, q), key).catch(() => ({}));
     const c = (j.items || [])[0];
     const th = (c && c.snippet.thumbnails) || {};
     out.push({ name: b.name, url: b.url, brand: true, avatar: (th.default || th.medium || {}).url || "" });
@@ -133,7 +140,7 @@ export async function loadChannels(key, videos) {
   const ids = [...new Set(videos.map((v) => v.channelId).filter(Boolean))];
   const channels = [];
   for (let i = 0; i < ids.length; i += 50) {
-    const j = await yt("channels", { part: "snippet,statistics", id: ids.slice(i, i + 50).join(",") }, key);
+    const j = await yt("channels", { part: "snippet,statistics", id: ids.slice(i, i + 50).join(","), fields: "items(id,snippet(title,customUrl,thumbnails/default/url),statistics(subscriberCount,hiddenSubscriberCount))" }, key);
     for (const c of j.items || []) {
       const th = c.snippet.thumbnails || {};
       channels.push({
@@ -166,6 +173,12 @@ export function duration(iso) {
   const h = +m[1] || 0, mi = +m[2] || 0, s = +m[3] || 0;
   const ss = String(s).padStart(2, "0");
   return h ? `${h}:${String(mi).padStart(2, "0")}:${ss}` : `${mi}:${ss}`;
+}
+
+function rawJson(text, maxAge) {
+  return new Response(text, {
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": `public, max-age=${maxAge}` }
+  });
 }
 
 function json(body, status, maxAge) {
