@@ -13,6 +13,10 @@
   "kv_namespaces": [
     { "binding": "STATS", "id": "86c7403d45d441caafbc9d41b36d3909" }
   ],
+  // Per-visitor limit on /api/videos (60 requests a minute; the page asks once a minute)
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+  ],
   "vars": {
     "YT_PLAYLIST_ID": "PLUp31RSSTci0"
   }

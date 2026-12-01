@@ -39,6 +39,9 @@
 
   // ---- helpers ----
   function $(sel, root) { return (root || document).querySelector(sel); }
+  // only https:// links and same-site paths from data files reach the page
+  function safeUrl(u) { return typeof u === "string" && (/^https:\/\//i.test(u) || /^\/(?!\/)/.test(u)) ? u : ""; }
+
   function el(tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -70,7 +73,7 @@
     var i = 0;
     function next() {
       if (i >= sizes.length) { img.remove(); return; } // keep the plain tile, no broken icon
-      img.src = "https://i.ytimg.com/vi/" + v.id + "/" + sizes[i++] + ".jpg";
+      img.src = "https://i.ytimg.com/vi/" + encodeURIComponent(v.id) + "/" + sizes[i++] + ".jpg";
     }
     img.alt = "";
     img.loading = big ? "eager" : "lazy";
@@ -140,10 +143,10 @@
 
   function creditItem(c, link) {
     var item = el(c.url || link ? "a" : "span", "credit");
-    if (c.url) { item.href = c.url; item.target = "_blank"; item.rel = "noopener"; }
+    if (safeUrl(c.url)) { item.href = safeUrl(c.url); item.target = "_blank"; item.rel = "noopener"; }
     if (c.avatar) {
       var img = el("img", "credit__pic");
-      img.src = c.avatar;
+      img.src = safeUrl(c.avatar);
       img.alt = "";
       img.loading = "lazy";
       img.referrerPolicy = "no-referrer";
@@ -355,10 +358,10 @@
       shortsHead.textContent = shorts.clips.length + " shorts · " + floorCompact(shorts.total) + "+ views";
       shorts.clips.forEach(function (c) {
         var a = el("a", "short");
-        a.href = c.url; a.target = "_blank"; a.rel = "noopener";
+        a.href = safeUrl(c.url) || "#"; a.target = "_blank"; a.rel = "noopener";
         a.title = (c.title ? c.title + " · " : "") + (c.platform === "tiktok" ? "watch on TikTok" : "watch on Instagram");
         var pic = el("div", "short__pic");
-        if (c.img) { var img = el("img"); img.src = c.img; img.alt = c.title || ""; img.loading = "lazy"; pic.appendChild(img); }
+        if (safeUrl(c.img)) { var img = el("img"); img.src = safeUrl(c.img); img.alt = c.title || ""; img.loading = "lazy"; pic.appendChild(img); }
         a.appendChild(pic);
         var where = [c.platform].concat(c.also || []).map(function (p) { return p === "tiktok" ? "tiktok" : "reel"; }).join(" + ");
         a.appendChild(el("span", "short__name", c.creator || ("@" + c.account)));
@@ -386,7 +389,7 @@
       var media = el("div", "feature__media");
       if (state.playing) {
         var f = el("iframe");
-        f.src = "https://www.youtube-nocookie.com/embed/" + v.id + "?autoplay=1&rel=0";
+        f.src = "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(v.id) + "?autoplay=1&rel=0";
         f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
         f.allowFullscreen = true;
         f.title = v.title;
@@ -412,7 +415,7 @@
         nextHighlight();
       });
       var yt = el("a", "mono", "Watch on YouTube ↗");
-      yt.href = "https://www.youtube.com/watch?v=" + v.id;
+      yt.href = "https://www.youtube.com/watch?v=" + encodeURIComponent(v.id);
       yt.target = "_blank";
       yt.rel = "noopener";
       row.appendChild(next);

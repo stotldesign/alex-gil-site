@@ -22,18 +22,20 @@ export async function onRequestGet(context) {
   // The free plan allows about 10ms of CPU per request, so the common case (a fresh snapshot)
   // sends the stored text straight back without parsing it; the time it was made rides along
   // as KV metadata.
+  // Edge cache first (works on alex-gil.com): repeat visits within a minute never reach KV or YouTube.
+  const edge = await cache.match(cacheKey).catch(() => null);
+  if (edge) return edge;
+  const remember = (res) => { context.waitUntil(cache.put(cacheKey, res.clone()).catch(() => {})); return res; };
+
   let snap = null;
   if (kv) {
     const { value, metadata } = await kv.getWithMetadata(kvKey, "text");
     const fresh = value && metadata && metadata.updated && now - Date.parse(metadata.updated) < CACHE_SECONDS * 1000;
-    if (fresh) return rawJson(value, 60);
+    if (fresh) return remember(rawJson(value, 60));
     if (value) { try { snap = JSON.parse(value); } catch (e) { snap = null; } }
-  } else {
-    const hit = await cache.match(cacheKey);
-    if (hit) return hit;
   }
 
-  if (!env.YT_API_KEY) return snap ? json(snap, 200, 60) : json({ error: "YT_API_KEY is not set" }, 503, 0);
+  if (!env.YT_API_KEY) return snap ? json(snap, 200, 60) : json({ error: "Live numbers aren't set up" }, 503, 0);
 
   try {
     const videos = await loadPlaylist(env.YT_API_KEY, playlist);
@@ -67,14 +69,12 @@ export async function onRequestGet(context) {
     if (kv) {
       const text = JSON.stringify(body);
       context.waitUntil(kv.put(kvKey, text, { metadata: { updated: body.updated } }));
-      return rawJson(text, 60);
+      return remember(rawJson(text, 60));
     }
-    const res = json(body, 200, CACHE_SECONDS);
-    context.waitUntil(cache.put(cacheKey, res.clone()));
-    return res;
+    return remember(json(body, 200, CACHE_SECONDS));
   } catch (err) {
     if (snap) return json(snap, 200, 60);
-    return json({ error: String(err.message || err) }, 502, 0);
+    return json({ error: "Couldn't reach YouTube right now" }, 502, 0); // details stay server-side
   }
 }
 
@@ -175,18 +175,28 @@ export function duration(iso) {
   return h ? `${h}:${String(mi).padStart(2, "0")}:${ss}` : `${mi}:${ss}`;
 }
 
+// Same idea as public/_headers, for the API's own responses. No Access-Control-Allow-Origin on
+// purpose: only alex-gil.com's own pages can read this from a browser.
+export const securityHeaders = {
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+  "Cross-Origin-Resource-Policy": "same-origin"
+};
+
 function rawJson(text, maxAge) {
   return new Response(text, {
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": `public, max-age=${maxAge}` }
+    headers: Object.assign({ "content-type": "application/json; charset=utf-8", "cache-control": `public, max-age=${maxAge}` }, securityHeaders)
   });
 }
 
 function json(body, status, maxAge) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: {
+    headers: Object.assign({
       "content-type": "application/json; charset=utf-8",
       "cache-control": maxAge ? `public, max-age=${maxAge}` : "no-store"
-    }
+    }, securityHeaders)
   });
 }
