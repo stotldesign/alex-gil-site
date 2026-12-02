@@ -422,3 +422,36 @@ html[data-vt="wipe"]::view-transition-new(root) { animation: vt-wipe .6s cubic-b
   .short__name { font-size: 13px; }
   .short__meta { font-size: 10px; }
 }
+
+/* ---- page entrance: rises in top to bottom on a fresh load (classes set by vt.js) ---- */
+@keyframes enter-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes enter-fade { from { opacity: 0; } to { opacity: 1; } }
+html.enter .frame > .top,
+html.enter .hero,
+html.enter .views,
+html.enter .home__right > *,
+html.enter .frame > :not(.top):not(.home) > * {
+  animation: enter-rise .6s cubic-bezier(.2, .7, .2, 1) both;
+  animation-delay: calc(var(--i, 8) * 70ms);
+}
+html.enter-wait .frame * { animation-play-state: paused !important; }
+.frame > .top { --i: 0; }
+.hero { --i: 1; }
+.views { --i: 2; }
+.home__right > :nth-child(1), .frame > :not(.top) > :nth-child(1) { --i: 3; }
+.home__right > :nth-child(2), .frame > :not(.top) > :nth-child(2) { --i: 4; }
+.home__right > :nth-child(3), .frame > :not(.top) > :nth-child(3) { --i: 5; }
+.home__right > :nth-child(4), .frame > :not(.top) > :nth-child(4) { --i: 6; }
+.home__right > :nth-child(5), .frame > :not(.top) > :nth-child(5) { --i: 7; }
+.home__right > :nth-child(n+6), .frame > :not(.top) > :nth-child(n+6) { --i: 8; }
+@media (prefers-reduced-motion: reduce) {
+  html.enter .frame > .top, html.enter .hero, html.enter .views, html.enter .home__right > *,
+  html.enter .frame > :not(.top):not(.home) > * { animation: enter-fade .3s ease both; animation-delay: 0s; }
+}
+
+/* photos and thumbnails fade in when loaded (vt.js adds .is-loaded) */
+.thumb img, .short__pic img, .cat__thumb img, .salon__piece img, .about-panel__pic {
+  opacity: 0; transition: opacity .45s ease, filter .25s, transform .3s;
+}
+.thumb img.is-loaded, .short__pic img.is-loaded, .cat__thumb img.is-loaded,
+.salon__piece img.is-loaded, .about-panel__pic.is-loaded { opacity: 1; }
